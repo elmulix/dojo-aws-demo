@@ -1,0 +1,46 @@
+#!/bin/bash
+# Arranque de la instancia: instala nginx y publica una página
+# con datos leídos del servicio de metadatos (IMDSv2).
+dnf install -y nginx
+
+TOKEN=$(curl -s -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 300")
+md() { curl -s -H "X-aws-ec2-metadata-token: $TOKEN" "http://169.254.169.254/latest/meta-data/$1"; }
+
+INSTANCE_ID=$(md instance-id)
+INSTANCE_TYPE=$(md instance-type)
+AZ=$(md placement/availability-zone)
+
+cat > /usr/share/nginx/html/index.html <<HTML
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Dojo DevOps · demo AWS</title>
+<style>
+  body { font-family: Arial, sans-serif; background: #fff; color: #2F6FAE; margin: 0; }
+  main { max-width: 720px; margin: 60px auto; padding: 0 24px; }
+  h1 { color: #1E88E5; }
+  table { border-collapse: collapse; width: 100%; margin-top: 24px; }
+  td { padding: 10px 14px; border-bottom: 1px solid #D3E8FB; }
+  td:first-child { font-weight: bold; color: #1E88E5; width: 40%; }
+  .nota { margin-top: 32px; font-size: 14px; color: #7A9CC0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Desplegado por GitHub Actions</h1>
+  <p>Esta máquina virtual se creó con Terraform desde un pipeline que se autenticó en AWS con OIDC, sin llaves guardadas.</p>
+  <table>
+    <tr><td>Reto del Dojo</td><td>${reto}</td></tr>
+    <tr><td>ID de instancia</td><td>$INSTANCE_ID</td></tr>
+    <tr><td>Tipo de instancia</td><td>$INSTANCE_TYPE</td></tr>
+    <tr><td>Zona de disponibilidad</td><td>$AZ</td></tr>
+    <tr><td>Hipervisor</td><td>AWS Nitro (basado en KVM)</td></tr>
+  </table>
+  <p class="nota">Cloud Computing, DevOps y DevOps Culture · Temas 3 y 4 · UNIR</p>
+</main>
+</body>
+</html>
+HTML
+
+systemctl enable --now nginx

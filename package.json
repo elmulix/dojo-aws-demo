@@ -1,0 +1,11 @@
+{
+  "name": "dojo-aws-demo",
+  "version": "1.0.0",
+  "description": "Demo de clase: Dojo DevOps con GitHub Actions y despliegue en AWS (EC2 sobre Nitro) con Terraform y OIDC",
+  "private": true,
+  "scripts": {
+    "lint": "node --check src/calc.js && node --check test/calc.test.js",
+    "test": "node --test"
+  },
+  "license": "MIT"
+}

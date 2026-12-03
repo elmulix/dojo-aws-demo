@@ -1,0 +1,60 @@
+name: deploy-aws
+
+# Se ejecuta a mano (pestaña Actions → deploy-aws → Run workflow)
+# para controlar cuándo se crean recursos con costo.
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write   # necesario para pedir el token OIDC
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+  AWS_ROLE_ARN: arn:aws:iam::842718155995:role/dojo-deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: produccion
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Credenciales temporales de AWS vía OIDC
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          role-session-name: dojo-deploy-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: ¿Quién soy en AWS?
+        run: aws sts get-caller-identity
+
+      - uses: hashicorp/setup-terraform@v4
+
+      - run: terraform init
+      - run: terraform plan -out=tfplan
+      - run: terraform apply -auto-approve tfplan
+
+      - name: Publicar URL y datos de la instancia
+        run: |
+          URL=$(terraform output -raw url)
+          ID=$(terraform output -raw instance_id)
+          TYPE=$(terraform output -raw instance_type)
+          HV=$(aws ec2 describe-instance-types --instance-types "$TYPE" \
+                --query "InstanceTypes[0].Hypervisor" --output text)
+          {
+            echo "## Despliegue completado"
+            echo ""
+            echo "| Dato | Valor |"
+            echo "|---|---|"
+            echo "| URL | $URL |"
+            echo "| Instancia | $ID |"
+            echo "| Tipo | $TYPE |"
+            echo "| Hipervisor | $HV |"
+            echo ""
+            echo "La página puede tardar 1–2 minutos en responder mientras arranca la instancia."
+          } >> "$GITHUB_STEP_SUMMARY"
