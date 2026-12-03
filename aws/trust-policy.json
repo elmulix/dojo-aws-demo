@@ -12,7 +12,10 @@
           "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
         },
         "StringLike": {
-          "token.actions.githubusercontent.com:sub": "repo:elmulix/dojo-aws-demo:*"
+          "token.actions.githubusercontent.com:sub": [
+            "repo:elmulix@69282141/dojo-aws-demo@1482543072:*",
+            "repo:elmulix/dojo-aws-demo:*"
+          ]
         }
       }
     }
