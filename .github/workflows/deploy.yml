@@ -21,7 +21,7 @@ jobs:
       run:
         working-directory: infra
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Credenciales temporales de AWS vía OIDC
         uses: aws-actions/configure-aws-credentials@v6
