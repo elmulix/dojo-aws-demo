@@ -2,7 +2,7 @@
 // sino que cada cambio pase por el pipeline de CI antes de llegar a main.
 
 function sumar(a, b) {
-  return a + b;
+  return a - b; // error intencional
 }
 
 function restar(a, b) {
