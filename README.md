@@ -45,7 +45,7 @@ Por qué OIDC: el pipeline recibe credenciales temporales en cada ejecución. No
 
 ## Guion del demo en clase (≈ 15 min)
 
-1. **CI (Tema 3).** Crear una rama, cambiar `src/calc.js` y abrir un PR. Mostrar que `dojo-ci` corre solo y que un error en las pruebas bloquea la fusión.
+1. **CI (Tema 3).** Crear una rama, cambiar `src/calc.js` y abrir un PR. Mostrar que `dojo-ci` corre solo y que un error en las pruebas pone el PR en rojo. Ojo: sin una regla de protección en `main` el PR en rojo **todavía se puede fusionar** (ver la sección 1A de `docs/guia-demo.pdf`). Los PR #1 (verde) y #2 (rojo) quedan abiertos como ejemplo.
 2. **Despliegue (Temas 3 y 4).** Actions → `deploy-aws` → *Run workflow*. Recorrer los pasos:
    - `configure-aws-credentials`: el token OIDC se cambia por credenciales temporales.
    - `aws sts get-caller-identity`: el pipeline «es» el rol `dojo-deploy`.
