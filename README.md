@@ -39,6 +39,10 @@ Cuenta `842718155995`, región `us-east-1`.
 
 Por qué OIDC: el pipeline recibe credenciales temporales en cada ejecución. No hay llaves de acceso guardadas en GitHub, y el rol solo puede usarlo este repositorio (condición `sub`).
 
+> **Lección aprendida al montar este demo.** El primer despliegue falló con `Not authorized to perform sts:AssumeRoleWithWebIdentity`. En CloudTrail, el evento rechazado mostraba que el token llegaba con un *subject* que incluye los IDs inmutables del dueño y del repositorio:
+> `repo:elmulix@69282141/dojo-aws-demo@1482543072:environment:produccion`.
+> La política esperaba solo `repo:elmulix/dojo-aws-demo:*`. La solución fue aceptar ambos formatos (ver `aws/trust-policy.json`). Los IDs impiden que alguien que recree un repo con el mismo nombre herede el acceso. Es un buen ejemplo de diagnóstico con evidencia: *leer el log, no adivinar*.
+
 ## Guion del demo en clase (≈ 15 min)
 
 1. **CI (Tema 3).** Crear una rama, cambiar `src/calc.js` y abrir un PR. Mostrar que `dojo-ci` corre solo y que un error en las pruebas bloquea la fusión.
