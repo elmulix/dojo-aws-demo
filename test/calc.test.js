@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { sumar, restar, dividir } = require('../src/calc');
+const { sumar, restar, dividir, multiplicar } = require('../src/calc');
 
 test('sumar', () => {
   assert.strictEqual(sumar(2, 3), 5);
@@ -12,4 +12,8 @@ test('restar', () => {
 
 test('dividir entre cero lanza error', () => {
   assert.throws(() => dividir(1, 0), /cero/);
+});
+
+test('multiplicar', () => {
+  assert.strictEqual(multiplicar(4, 5), 20);
 });
