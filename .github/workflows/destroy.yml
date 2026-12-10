@@ -8,12 +8,15 @@ permissions:
   id-token: write
   contents: read
 
+# Datos de la cuenta: variables del repositorio (ver README).
 env:
-  AWS_REGION: us-east-1
-  AWS_ROLE_ARN: arn:aws:iam::842718155995:role/dojo-deploy
+  AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+  AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+  TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
 
 jobs:
   destroy:
+    if: vars.AWS_ROLE_ARN != ''
     runs-on: ubuntu-latest
     environment: produccion
     defaults:
@@ -27,5 +30,5 @@ jobs:
           role-session-name: dojo-destroy-${{ github.run_id }}
           aws-region: ${{ env.AWS_REGION }}
       - uses: hashicorp/setup-terraform@v4
-      - run: terraform init
-      - run: terraform destroy -auto-approve
+      - run: terraform init -backend-config="bucket=${TF_STATE_BUCKET}" -backend-config="region=${AWS_REGION}" -backend-config="key=dojo-aws-demo/terraform.tfstate"
+      - run: terraform destroy -auto-approve -var "region=${AWS_REGION}"
