@@ -15,9 +15,9 @@ terraform {
   # Estado remoto en el mismo bucket del demo. La llave (key) se pasa en
   # `terraform init` para que cada PR tenga su propio estado:
   #   dojo-aws-demo/preview/pr-<número>.tfstate
+  # Backend parcial: bucket, región y llave se pasan en `terraform init`
+  # desde las variables del repositorio. Así el código no apunta a ninguna cuenta.
   backend "s3" {
-    bucket       = "dojo-aws-demo-tfstate-842718155995"
-    region       = "us-east-1"
     encrypt      = true
     use_lockfile = true
   }

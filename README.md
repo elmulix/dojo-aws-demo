@@ -28,9 +28,35 @@ destroy-aws (manual) ──► terraform destroy
 | `.github/workflows/preview.yml` | Entorno efímero por PR: Lambda + Function URL (temas 5 y 6) |
 | `preview/` | Código de la Lambda (`app/`) y su Terraform (`infra/`) |
 
-## Configuración en AWS (una sola vez)
+## Para alumnos: usa tu propia cuenta de AWS
 
-Cuenta `842718155995`, región `us-east-1`.
+Este repositorio **no** despliega en la cuenta del profesor desde un fork: los roles de esa cuenta solo aceptan tokens de `elmulix/dojo-aws-demo`. Cada alumno usa su fork y su cuenta.
+
+1. **Fork.** En GitHub, *Fork* este repositorio a tu cuenta. En tu fork, pestaña *Actions* → *I understand my workflows, go ahead and enable them*.
+2. **Tu cuenta de AWS.** Entra a la consola con un usuario IAM (no root) → CloudFormation → *Crear pila* → *Cargar un archivo de plantilla* → `aws/alumno-cloudformation.yaml`. Parámetros:
+   - `GitHubOwner`: tu usuario de GitHub.
+   - `RepoName`: el nombre de tu fork (normalmente `dojo-aws-demo`).
+   - `CrearProveedorOIDC`: `si`, salvo que tu cuenta ya tenga el proveedor `token.actions.githubusercontent.com`.
+
+   Marca la casilla que reconoce la creación de recursos de IAM y crea la pila (unos 2 minutos).
+3. **Variables del repositorio.** En tu fork: *Settings* → *Secrets and variables* → *Actions* → pestaña *Variables* → *New repository variable*. Copia los valores de la pestaña *Salidas* de la pila:
+
+   | Variable | Salida de la pila |
+   |---|---|
+   | `AWS_ROLE_ARN` | `AWSROLEARN` |
+   | `LAMBDA_ROLE_ARN` | `LAMBDAROLEARN` |
+   | `TF_STATE_BUCKET` | `TFSTATEBUCKET` |
+   | `AWS_REGION` | `AWSREGION` |
+
+   Son variables, no secretos: ninguna es una credencial. Sin ellas, los jobs que tocan AWS simplemente no se ejecutan.
+4. **Prueba.** Crea una rama en tu fork, cambia algo y abre un PR **dentro de tu fork** (base: `main` de tu fork). Verás la URL de tu entorno en el PR.
+5. **Al terminar el curso.** Cierra tus PR (destruye los entornos), ejecuta `destroy-aws` si usaste el demo de EC2, vacía el bucket de estado y elimina la pila de CloudFormation.
+
+Protecciones que trae la plantilla: el rol solo acepta tu repositorio, EC2 se limita a `t3.micro`/`t2.micro`, Lambda y logs se limitan al prefijo `dojo-preview-`. Se recomienda además un AWS Budget con alerta de 5 USD en tu cuenta.
+
+## Configuración en la cuenta del profesor (referencia)
+
+Cuenta `842718155995`, región `us-east-1`. Variables del repositorio `elmulix/dojo-aws-demo`: `AWS_ROLE_ARN`, `LAMBDA_ROLE_ARN`, `TF_STATE_BUCKET`, `AWS_REGION`. Los alumnos no necesitan esta sección.
 
 1. **Proveedor OIDC de GitHub.** IAM → Proveedores de identidad → Agregar proveedor → OpenID Connect.
    - URL: `https://token.actions.githubusercontent.com`
@@ -94,7 +120,7 @@ Cada PR tiene su propio estado de Terraform (`dojo-aws-demo/preview/pr-N.tfstate
 ## Configuración en AWS (una sola vez, además de la del demo anterior)
 
 1. **Rol de ejecución de la Lambda.** IAM → Roles → Crear rol → Servicio de AWS → Lambda. Adjuntar la política administrada `AWSLambdaBasicExecutionRole`. Nombre: `dojo-preview-lambda`. Su confianza debe coincidir con `aws/preview-lambda-trust-policy.json`.
-2. **Permisos del pipeline.** IAM → Políticas → `dojo-deploy-policy` → Editar → reemplazar con el JSON actualizado de `aws/permissions-policy.json`. Las nuevas declaraciones (`Preview*`) solo permiten:
+2. **Permisos del pipeline.** IAM → Políticas → `dojo-deploy-policy` → Editar → reemplazar con el JSON actualizado de `aws/permissions-policy.json`. La declaración `SoloInstanciasPequenas` niega cualquier EC2 que no sea `t3.micro` o `t2.micro`. Las declaraciones `Preview*` solo permiten:
    - administrar funciones cuyo nombre empieza con `dojo-preview-`,
    - sus grupos de logs `/aws/lambda/dojo-preview-*`,
    - pasar únicamente el rol `dojo-preview-lambda` y solo al servicio Lambda.

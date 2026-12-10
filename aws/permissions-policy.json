@@ -44,6 +44,20 @@
       }
     },
     {
+      "Sid": "SoloInstanciasPequenas",
+      "Effect": "Deny",
+      "Action": "ec2:RunInstances",
+      "Resource": "arn:aws:ec2:*:842718155995:instance/*",
+      "Condition": {
+        "StringNotEquals": {
+          "ec2:InstanceType": [
+            "t3.micro",
+            "t2.micro"
+          ]
+        }
+      }
+    },
+    {
       "Sid": "PreviewLambda",
       "Effect": "Allow",
       "Action": [

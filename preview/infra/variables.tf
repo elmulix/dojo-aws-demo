@@ -28,7 +28,6 @@ variable "deployed_at" {
 }
 
 variable "lambda_role_arn" {
-  description = "Rol de ejecución de la Lambda, creado una sola vez fuera de Terraform"
+  description = "Rol de ejecución de la Lambda (variable LAMBDA_ROLE_ARN del repositorio)"
   type        = string
-  default     = "arn:aws:iam::842718155995:role/dojo-preview-lambda"
 }

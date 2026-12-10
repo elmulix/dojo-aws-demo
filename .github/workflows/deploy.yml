@@ -9,12 +9,15 @@ permissions:
   id-token: write   # necesario para pedir el token OIDC
   contents: read
 
+# Datos de la cuenta: variables del repositorio (ver README).
 env:
-  AWS_REGION: us-east-1
-  AWS_ROLE_ARN: arn:aws:iam::842718155995:role/dojo-deploy
+  AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+  AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+  TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
 
 jobs:
   deploy:
+    if: vars.AWS_ROLE_ARN != ''
     runs-on: ubuntu-latest
     environment: produccion
     defaults:
@@ -35,8 +38,8 @@ jobs:
 
       - uses: hashicorp/setup-terraform@v4
 
-      - run: terraform init
-      - run: terraform plan -out=tfplan
+      - run: terraform init -backend-config="bucket=${TF_STATE_BUCKET}" -backend-config="region=${AWS_REGION}" -backend-config="key=dojo-aws-demo/terraform.tfstate"
+      - run: terraform plan -var "region=${AWS_REGION}" -out=tfplan
       - run: terraform apply -auto-approve tfplan
 
       - name: Publicar URL y datos de la instancia

@@ -10,10 +10,9 @@ terraform {
 
   # Estado remoto: permite que deploy y destroy (dos ejecuciones distintas)
   # compartan el mismo estado. use_lockfile evita ejecuciones simultáneas.
+  # Backend parcial: bucket, región y llave se pasan en `terraform init`
+  # desde las variables del repositorio. Así el código no apunta a ninguna cuenta.
   backend "s3" {
-    bucket       = "dojo-aws-demo-tfstate-842718155995"
-    key          = "dojo-aws-demo/terraform.tfstate"
-    region       = "us-east-1"
     encrypt      = true
     use_lockfile = true
   }

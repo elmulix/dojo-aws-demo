@@ -1,0 +1,172 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  dojo-aws-demo · Configuracion de la cuenta de AWS DEL ALUMNO para usar su fork
+  del repositorio. Crea el proveedor OIDC de GitHub (opcional), el bucket del estado
+  de Terraform, el rol del pipeline con permisos acotados y el rol de ejecucion de
+  la Lambda. Solo el repositorio indicado puede usar estos roles.
+
+Parameters:
+  GitHubOwner:
+    Type: String
+    Description: Tu usuario u organizacion de GitHub (por ejemplo, ana-perez)
+    AllowedPattern: '[A-Za-z0-9-]+'
+  RepoName:
+    Type: String
+    Default: dojo-aws-demo
+    Description: Nombre de tu fork
+    AllowedPattern: '[A-Za-z0-9._-]+'
+  CrearProveedorOIDC:
+    Type: String
+    Default: 'si'
+    AllowedValues: ['si', 'no']
+    Description: >-
+      Elige "no" solo si tu cuenta ya tiene el proveedor
+      token.actions.githubusercontent.com (IAM, Proveedores de identidad)
+
+Conditions:
+  CrearOIDC: !Equals [!Ref CrearProveedorOIDC, 'si']
+
+Resources:
+  GitHubOIDC:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CrearOIDC
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+      ThumbprintList:
+        - 6938fd4d98bab03faadb97b34396831e3780aea1
+        - 1c58a3a8518e8759bf075b76b750d4f2df264fcd
+
+  EstadoTerraform:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    Properties:
+      BucketName: !Sub 'dojo-tfstate-${AWS::AccountId}-${AWS::Region}'
+      VersioningConfiguration: {Status: Enabled}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      Tags:
+        - {Key: Proyecto, Value: dojo-aws-demo}
+
+  RolLambda:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: dojo-preview-lambda
+      Description: Rol de ejecucion de las Lambdas efimeras del demo
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Tags:
+        - {Key: Proyecto, Value: dojo-aws-demo}
+
+  RolPipeline:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: dojo-deploy
+      Description: Rol que asume GitHub Actions via OIDC, solo desde tu repositorio
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub 'arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com'
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              StringLike:
+                token.actions.githubusercontent.com:sub:
+                  - !Sub 'repo:${GitHubOwner}/${RepoName}:*'
+                  - !Sub 'repo:${GitHubOwner}@*/${RepoName}@*:*'
+      Policies:
+        - PolicyName: dojo-deploy-policy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: EstadoTerraform
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt EstadoTerraform.Arn
+              - Sid: EstadoTerraformObjetos
+                Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+                Resource: !Sub '${EstadoTerraform.Arn}/dojo-aws-demo/*'
+              - Sid: EC2Demo
+                Effect: Allow
+                Action:
+                  - ec2:Describe*
+                  - ec2:RunInstances
+                  - ec2:TerminateInstances
+                  - ec2:CreateTags
+                  - ec2:CreateSecurityGroup
+                  - ec2:DeleteSecurityGroup
+                  - ec2:AuthorizeSecurityGroupIngress
+                  - ec2:AuthorizeSecurityGroupEgress
+                  - ec2:RevokeSecurityGroupIngress
+                  - ec2:RevokeSecurityGroupEgress
+                  - ec2:ModifyInstanceAttribute
+                  - ec2:ModifyInstanceMetadataOptions
+                Resource: '*'
+                Condition:
+                  StringEquals: {aws:RequestedRegion: !Ref AWS::Region}
+              - Sid: SoloInstanciasPequenas
+                Effect: Deny
+                Action: ec2:RunInstances
+                Resource: !Sub 'arn:aws:ec2:*:${AWS::AccountId}:instance/*'
+                Condition:
+                  StringNotEquals:
+                    ec2:InstanceType: [t3.micro, t2.micro]
+              - Sid: PreviewLambda
+                Effect: Allow
+                Action: lambda:*
+                Resource: !Sub 'arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:dojo-preview-*'
+              - Sid: PreviewLogsDescribe
+                Effect: Allow
+                Action: logs:DescribeLogGroups
+                Resource: '*'
+              - Sid: PreviewLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:DeleteLogGroup
+                  - logs:PutRetentionPolicy
+                  - logs:TagResource
+                  - logs:UntagResource
+                  - logs:ListTagsForResource
+                  - logs:TagLogGroup
+                  - logs:ListTagsLogGroup
+                Resource: !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/dojo-preview-*'
+              - Sid: PreviewPassRole
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt RolLambda.Arn
+                Condition:
+                  StringEquals: {iam:PassedToService: lambda.amazonaws.com}
+      Tags:
+        - {Key: Proyecto, Value: dojo-aws-demo}
+
+Outputs:
+  AWSROLEARN:
+    Description: Valor para la variable AWS_ROLE_ARN de tu repositorio
+    Value: !GetAtt RolPipeline.Arn
+  LAMBDAROLEARN:
+    Description: Valor para la variable LAMBDA_ROLE_ARN de tu repositorio
+    Value: !GetAtt RolLambda.Arn
+  TFSTATEBUCKET:
+    Description: Valor para la variable TF_STATE_BUCKET de tu repositorio
+    Value: !Ref EstadoTerraform
+  AWSREGION:
+    Description: Valor para la variable AWS_REGION de tu repositorio
+    Value: !Ref AWS::Region
