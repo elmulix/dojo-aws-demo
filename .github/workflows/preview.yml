@@ -1,0 +1,157 @@
+name: preview-efimero
+
+# Un entorno serverless por cada pull request (Temas 5 y 6):
+#   PR abierto o actualizado -> pruebas -> Terraform crea una Lambda con URL pública
+#   PR cerrado o fusionado   -> Terraform destruye el entorno
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, closed]
+
+# Nunca dos ejecuciones a la vez sobre el mismo PR (mismo estado de Terraform).
+concurrency:
+  group: preview-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+permissions:
+  id-token: write       # token OIDC para AWS
+  contents: read
+  pull-requests: write  # comentar la URL en el PR
+
+env:
+  AWS_REGION: us-east-1
+  AWS_ROLE_ARN: arn:aws:iam::842718155995:role/dojo-deploy
+  PR: ${{ github.event.pull_request.number }}
+  TF_KEY: dojo-aws-demo/preview/pr-${{ github.event.pull_request.number }}.tfstate
+  TF_STATE_BUCKET: dojo-aws-demo-tfstate-842718155995
+
+jobs:
+  pruebas:
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+
+  desplegar:
+    needs: pruebas
+    # Los PR desde forks no reciben token OIDC: solo ramas de este repositorio.
+    if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: preview/infra
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Empaquetar la función (código probado + handler)
+        working-directory: preview
+        run: |
+          rm -rf build && mkdir build
+          cp app/index.js ../src/calc.js build/
+
+      - name: Credenciales temporales de AWS vía OIDC
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          role-session-name: dojo-preview-pr${{ env.PR }}-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+
+      - run: terraform init -backend-config="key=${TF_KEY}"
+      - run: terraform validate
+      - name: terraform apply
+        run: |
+          terraform apply -auto-approve \
+            -var "pr_number=${PR}" \
+            -var "commit_sha=${{ github.event.pull_request.head.sha }}" \
+            -var "branch=${{ github.event.pull_request.head.ref }}" \
+            -var "deployed_at=$(date -u '+%Y-%m-%d %H:%M UTC')"
+
+      - name: Prueba de humo contra la URL
+        id: humo
+        run: |
+          URL=$(terraform output -raw url)
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          for i in 1 2 3 4 5 6; do
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' "$URL")
+            echo "Intento $i: HTTP $CODE"
+            [ "$CODE" = "200" ] && exit 0
+            sleep 5
+          done
+          echo "La URL no respondió 200" && exit 1
+
+      - name: Comentar la URL en el PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          URL: ${{ steps.humo.outputs.url }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          BODY=$(printf '<!-- dojo-preview -->\n### Entorno efímero listo\n\n| Dato | Valor |\n|---|---|\n| URL | %s |\n| Commit | `%s` |\n| Servicio | AWS Lambda (FaaS) + Function URL |\n\nEl entorno se destruye automáticamente al cerrar o fusionar este PR.' "$URL" "${SHA:0:7}")
+          upsert_comment() {
+            ID=$(gh api "repos/${{ github.repository }}/issues/${PR}/comments" \
+                  --jq '[.[] | select(.body | contains("<!-- dojo-preview -->"))][0].id // empty')
+            if [ -n "$ID" ]; then
+              gh api -X PATCH "repos/${{ github.repository }}/issues/comments/$ID" -f body="$1" > /dev/null
+            else
+              gh api "repos/${{ github.repository }}/issues/${PR}/comments" -f body="$1" > /dev/null
+            fi
+          }
+          upsert_comment "$BODY"
+          {
+            echo "## Entorno efímero del PR #${PR}"
+            echo ""
+            echo "URL: $URL"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  destruir:
+    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: preview/infra
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Empaquetar (Terraform lo necesita para evaluar el plan de destrucción)
+        working-directory: preview
+        run: |
+          rm -rf build && mkdir build
+          cp app/index.js ../src/calc.js build/
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          role-session-name: dojo-preview-destroy-pr${{ env.PR }}-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+
+      - run: terraform init -backend-config="key=${TF_KEY}"
+      - run: terraform destroy -auto-approve -var "pr_number=${PR}"
+
+      - name: Borrar el archivo de estado vacío
+        run: aws s3 rm "s3://${TF_STATE_BUCKET}/${TF_KEY}"
+
+      - name: Avisar en el PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ID=$(gh api "repos/${{ github.repository }}/issues/${PR}/comments" \
+                --jq '[.[] | select(.body | contains("<!-- dojo-preview -->"))][0].id // empty')
+          BODY=$(printf '<!-- dojo-preview -->\n### Entorno efímero eliminado\n\nLa Lambda, su URL y sus logs del PR #%s se destruyeron al cerrar el PR. Costo residual: cero.' "$PR")
+          if [ -n "$ID" ]; then
+            gh api -X PATCH "repos/${{ github.repository }}/issues/comments/$ID" -f body="$BODY" > /dev/null
+          else
+            gh api "repos/${{ github.repository }}/issues/${PR}/comments" -f body="$BODY" > /dev/null
+          fi

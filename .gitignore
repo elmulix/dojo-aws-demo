@@ -2,3 +2,5 @@ node_modules/
 .terraform/
 *.tfstate*
 tfplan
+preview/build/
+preview/app.zip
